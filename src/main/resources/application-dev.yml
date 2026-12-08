@@ -1,0 +1,5 @@
+spring:
+  output:
+    ansi:
+      # Luôn in mã màu ANSI ra console (kể cả khi chạy qua Gradle / terminal không tự nhận diện)
+      enabled: always

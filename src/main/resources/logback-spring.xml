@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<configuration>
+    <!-- Converter %clr / %wEx và các biến mặc định của Spring Boot -->
+    <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
+
+    <!-- Lấy tên service từ application.yaml, không hardcode trong XML -->
+    <springProperty scope="local" name="APP_NAME" source="spring.application.name" defaultValue="unknown-service"/>
+    <property name="LOG_DIR" value="logs"/>
+
+    <!-- ===================== DEV: console plaintext có màu ===================== -->
+    <springProfile name="dev">
+        <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+            <encoder>
+                <!-- %X{traceId:-} lấy traceId trong MDC (rỗng nếu log không thuộc request nào, vd lúc khởi động) -->
+                <pattern>%clr(%d{yyyy-MM-dd HH:mm:ss.SSS}){faint} %clr(%5p) %clr([%X{traceId:-}]){magenta} %clr([%15.15t]){faint} %clr(%-40.40logger{39}){cyan} %clr(:){faint} %m%n%wEx</pattern>
+                <charset>UTF-8</charset>
+            </encoder>
+        </appender>
+
+        <root level="INFO">
+            <appender-ref ref="CONSOLE"/>
+        </root>
+        <logger name="org.example.md05_session16_thuchanh" level="DEBUG"/>
+    </springProfile>
+
+    <!-- ===================== PROD: file JSON, cuộn file, ghi bất đồng bộ ===================== -->
+    <springProfile name="prod">
+        <appender name="JSON_FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+            <file>${LOG_DIR}/app.json</file>
+            <!-- Mỗi event = 1 dòng JSON. Tự đưa mọi key trong MDC (traceId) thành field,
+                 exception được đưa vào field "stack_trace" -->
+            <encoder class="net.logstash.logback.encoder.LogstashEncoder">
+                <customFields>{"app_name":"${APP_NAME}","env":"prod"}</customFields>
+            </encoder>
+            <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+                <!-- Cuộn theo ngày (%d) và theo dung lượng (%i) -->
+                <fileNamePattern>${LOG_DIR}/app-%d{yyyy-MM-dd}.%i.json</fileNamePattern>
+                <maxFileSize>10MB</maxFileSize>
+                <maxHistory>30</maxHistory>
+                <totalSizeCap>3GB</totalSizeCap>
+            </rollingPolicy>
+        </appender>
+
+        <!-- AsyncAppender bọc ngoài: thread xử lý request chỉ đẩy event vào hàng đợi rồi chạy tiếp,
+             1 worker thread nền mới encode JSON và ghi đĩa -> IO không làm treo luồng chính -->
+        <appender name="ASYNC_JSON_FILE" class="ch.qos.logback.classic.AsyncAppender">
+            <queueSize>1024</queueSize>
+            <!-- 0 = không vứt log INFO/DEBUG khi queue gần đầy -->
+            <discardingThreshold>0</discardingThreshold>
+            <!-- true = queue đầy thì bỏ log chứ không chặn thread nghiệp vụ -->
+            <neverBlock>true</neverBlock>
+            <!-- Không lấy caller data (class/line) vì rất tốn CPU -->
+            <includeCallerData>false</includeCallerData>
+            <!-- Khi tắt app: chờ tối đa 5s để ghi nốt log còn trong queue -->
+            <maxFlushTime>5000</maxFlushTime>
+            <appender-ref ref="JSON_FILE"/>
+        </appender>
+
+        <root level="INFO">
+            <appender-ref ref="ASYNC_JSON_FILE"/>
+        </root>
+    </springProfile>
+</configuration>

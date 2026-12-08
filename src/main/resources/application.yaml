@@ -1,3 +1,5 @@
 spring:
   application:
     name: MD05_Session16_Thuchanh
+  profiles:
+    active: prod
